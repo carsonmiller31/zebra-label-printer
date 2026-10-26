@@ -52,6 +52,11 @@ var Sig = (function () {
   const NOT_A_REASON = new Set(['for', 'to', 'if', 'when', 'with', 'up', 'until', 'and', 'or', 'not',
     'max', 'maximum', 'do', 'daily', 'every', 'at', 'in', 'before', 'after', 'may', 'then', 'as', 'by']);
 
+  /*
+   * Anywhere, "t" + a count + "t" or "c" is the whole dose: "t2t" is
+   * "take 2 tablets", "t1c" is "take 1 capsule" (see word()).
+   */
+
   /* Only as the first word: the verb the sig starts with. */
   const VERBS = { t: 'Take', tk: 'Take', inst: 'Instill', inh: 'Inhale', aaa: 'Apply to the affected area' };
 
@@ -90,7 +95,11 @@ var Sig = (function () {
     let r;
     let verb = 'Take';
     if (atStart && VERBS[key]) out = VERBS[key];
-    else if (UNITS[key]) { out = UNITS[key][count(prev) > 1 ? 1 : 0]; verb = UNITS[key][2]; }
+    else if ((r = key.match(/^t(\d+|½)([tc])$/))) {
+      // "t2t" → "take 2 tablets", "t1c" → "take 1 capsule".
+      const unit = UNITS[r[2] === 't' ? 'tab' : 'cap'];
+      out = `take ${r[1]} ${unit[count(r[1]) > 1 ? 1 : 0]}`;
+    } else if (UNITS[key]) { out = UNITS[key][count(prev) > 1 ? 1 : 0]; verb = UNITS[key][2]; }
     else if (CODES[key]) out = CODES[key];
     else if ((r = key.match(/^q(\d+)(?:-(\d+))?h(rs?)?$/))) {
       out = r[2] ? `every ${r[1]} to ${r[2]} hours` : r[1] === '1' ? 'every hour' : `every ${r[1]} hours`;
