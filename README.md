@@ -61,6 +61,12 @@ The **Bottle Label** tab prints a replacement label for a drug bottle:
    away when the box is empty.
 4. After a print with a serial, the serial box clears for the next bottle.
 
+**From Tabulora:** press **Copy all** on a count, then paste (Ctrl+V) anywhere
+on the tab. It fills the drug, NDC, lot, expiration, serial and quantity, ready
+to print. A count poured from several bottles lists each one to pick from, and
+leaves the quantity blank when two share an NDC. `node scripts/test-tabulora.js`
+checks the reading.
+
 The label carries a **GS1 DataMatrix**, the same square code manufacturers
 print on bottles: (01) GTIN from the NDC, (17) expiration, (10) lot,
 (21) serial and (30) quantity. Down the right edge there is also a plain

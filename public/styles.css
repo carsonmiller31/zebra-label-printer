@@ -244,6 +244,12 @@ input.big { font-size: 20px; padding: 10px 12px; letter-spacing: .02em; }
   color: #1d4ed8;
 }
 .scan-note[hidden] { display: none; }
+
+/* One button per bottle of a pasted Tabulora count. */
+.picks { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.picks[hidden] { display: none; }
+.picks .pick { text-align: left; background: var(--panel); color: inherit; border: 1px solid var(--border); }
+.picks .pick.on { border-color: var(--accent); background: rgba(37,99,235,.1); }
 @keyframes scan-flash {
   0%   { background: rgba(37,99,235,.18); border-color: var(--accent); }
   100% { background: var(--panel); border-color: var(--border); }

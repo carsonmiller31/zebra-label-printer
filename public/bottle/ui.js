@@ -8,7 +8,8 @@
  * bottles is: scan/type the serial, Enter, next.
  *
  * A scan is caught anywhere on this tab, whichever box the cursor is in — see
- * wedge.js — and fills every field the barcode carries at once.
+ * wedge.js — and fills every field the barcode carries at once. So does
+ * pasting a count copied from Tabulora (tabulora.js).
  *
  * Uses from app.js: LABEL_W, LABEL_H, dpiEl, ipEl, postPrint(),
  * withPrintSettings(), askConfirm().
@@ -23,7 +24,7 @@
   };
   const ui = {
     panel: $('#panel-bottle'), ndcStatus: $('#bNdcStatus'), lookupBtn: $('#bLookup'),
-    scanNote: $('#bScanNote'),
+    scanNote: $('#bScanNote'), picks: $('#bPicks'),
     lotHint: $('#bLotHint'), expHint: $('#bExpHint'), serialHint: $('#bSerialHint'),
     qtyHint: $('#bQtyHint'), qtySuggest: $('#bQtySuggest'),
     preview: $('#bPreview'), sizeInfo: $('#bSizeInfo'), encoded: $('#bEncoded'),
@@ -132,11 +133,13 @@
 
     // A linear barcode: the NDC and nothing else.
     if (!GS1.looksLikeScan(text)) {
+      forgetPasted();
       scanWarning = '';
       set(f.ndc, NDC.embeddedNdc10(text), 'NDC');
       return filled;
     }
 
+    forgetPasted();
     const scan = GS1.parseScan(text);
     const ndc10 = scan.gtin && NDC.embeddedNdc10(scan.gtin);
     if (!ndc10 || !GS1.validGtin(scan.gtin)) {
@@ -165,6 +168,101 @@
     }
     render();
   }
+
+  // ---- Pasting a Tabulora count -------------------------------------------
+
+  let pasted = null;  // the count the form was filled from, until New Bottle
+  let picked = 0;     // which of its bottles is in the form
+
+  /** Put one bottle of the pasted count in the form, then let the FDA add to it. */
+  async function loadPasted(index) {
+    picked = index;
+    const count = pasted;
+    const e = count.entries[index];
+    if (inFlight) inFlight.abort();
+    inFlight = null;
+    pending = null;
+    facts = null;
+    lookedUp = '';
+    lookupState = 'idle';
+    scanWarning = '';
+    ui.status.className = 'status';
+    clearDrug();
+    f.ndc.value = e.ndc;
+    f.lot.value = e.lot;
+    f.exp.value = e.exp;
+    f.qty.value = e.qty;
+    f.serial.value = e.serial;
+    for (const el of [f.ndc, f.lot, f.exp, f.qty, f.serial]) if (el.value) flash(el);
+    fillDrug({ ...count.drug, dosageForm: count.drug.form });
+
+    scanNote = [
+      `Pasted from Tabulora${count.rxNumber ? `, Rx ${count.rxNumber}` : ''}.`,
+      e.shared ? `${e.shared.quantity} came from ${e.shared.bottles} bottles, so enter the quantity.` : '',
+      count.voided ? 'THIS COUNT WAS VOIDED.' : '',
+    ].filter(Boolean).join(' ');
+    drawPicks();
+    ui.print.focus();
+    render();
+
+    // The FDA adds what Tabulora doesn't hold (DEA schedule, package). Where
+    // it has nothing to say, what was pasted stays.
+    const looking = lookup(true);
+    const mine = lookedUp;
+    await looking;
+    if (pasted !== count || picked !== index || lookedUp !== mine) return;
+    const keep = { ...count.drug, dosageForm: count.drug.form };
+    for (const [field, key] of [['name', 'name'], ['generic', 'generic'], ['strength', 'strength'], ['form', 'dosageForm'], ['labeler', 'labeler']]) {
+      if (!f[field].value) f[field].value = keep[key] || '';
+    }
+    // "Bottle of 100" over a count of 90 would be two answers on one label.
+    const pack = (f.size.value.match(/\d+/) || [])[0];
+    if (f.qty.value && pack && Number(pack) !== Number(f.qty.value)) f.size.value = '';
+    render();
+  }
+
+  /** The warning when the NDC and the counted drug don't agree, or ''. */
+  function wrongDrug() {
+    if (!pasted || !facts || f.ndc.value.trim() !== lookedUp) return '';
+    if (!Tabulora.differs(pasted.drug, facts)) return '';
+    return `Tabulora counted ${pasted.drug.name}, but the FDA lists this NDC as ${facts.name}. Check the bottle.`;
+  }
+
+  /** A button per bottle, when the count was poured from more than one. */
+  function drawPicks() {
+    const many = pasted && pasted.entries.length > 1;
+    ui.picks.hidden = !many;
+    ui.picks.replaceChildren(...(many ? pasted.entries.map((e, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = i === picked ? 'pick on' : 'pick';
+      b.textContent = `${i + 1}. ${e.lot ? `Lot ${e.lot}` : 'No lot'} · ${e.ndc || 'no NDC'}${e.qty ? ` · ${e.qty}` : ''}`;
+      b.addEventListener('click', () => loadPasted(i));
+      return b;
+    }) : []));
+  }
+
+  function forgetPasted() {
+    pasted = null;
+    drawPicks();
+  }
+
+  // Ctrl+V anywhere on the tab, whichever box has the cursor. Anything that
+  // isn't a Tabulora count pastes as it always did.
+  document.addEventListener('paste', (e) => {
+    if (ui.panel.closest('[hidden]') || document.querySelector('.modal-overlay:not([hidden])')) return;
+    const text = e.clipboardData ? e.clipboardData.getData('text/plain') : '';
+    if (!Tabulora.looksLike(text)) return;
+    e.preventDefault();
+    const count = Tabulora.read(text);
+    if (count.error) {
+      showStatus(false, `✗ ${count.error}`);
+      return;
+    }
+    pasted = count;
+    f.copies.value = '1';
+    loadPasted(0);
+  });
 
   // ---- Model --------------------------------------------------------------
 
@@ -348,6 +446,7 @@
       });
     }
     if (scanWarning) notes.push({ text: scanWarning, tone: 'warn' });
+    if (wrongDrug()) notes.unshift({ text: wrongDrug(), tone: 'err' });
     if (c.raw && !f.name.value.trim() && lookupState !== 'loading') {
       notes.push({ text: 'No drug name yet.', tone: 'warn' });
     }
@@ -407,6 +506,8 @@
     }
 
     const doubts = [];
+    if (pasted && pasted.voided) doubts.push('Tabulora marked this count as voided.');
+    if (wrongDrug()) doubts.push(wrongDrug());
     if (!f.name.value.trim()) doubts.push('There is no drug name.');
     if (c.exp && c.exp.expired) doubts.push('The expiration date has already passed.');
     if (!c.lot && !c.exp) doubts.push('There is no lot number or expiration date.');
@@ -427,7 +528,7 @@
         return;
       }
       const what = `${copies} label${copies === 1 ? '' : 's'}`;
-      if (c.serial) {
+      if (c.serial && !pasted) {
         // Every bottle has its own serial; the rest usually stays the same.
         f.serial.value = '';
         f.serial.focus();
@@ -452,6 +553,7 @@
     scanWarning = '';
     scanNote = '';
     ui.status.className = 'status';
+    forgetPasted();
     render();
     f.ndc.focus();
   }
@@ -489,6 +591,7 @@
     lookup(false);
   });
   f.ndc.addEventListener('input', () => {
+    forgetPasted();
     scanWarning = '';
     scanNote = '';
     render();

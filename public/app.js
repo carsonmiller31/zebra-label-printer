@@ -728,7 +728,7 @@ labelEl.addEventListener('pointerdown', (e) => {
 });
 // Keyboard: delete, copy, paste, duplicate (ignored while typing in a field).
 document.addEventListener('keydown', (e) => {
-  if (isTyping()) return;
+  if (isTyping() || $('#panel-designer').closest('[hidden]')) return;
   const mod = e.metaKey || e.ctrlKey;
 
   if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId !== null) {
